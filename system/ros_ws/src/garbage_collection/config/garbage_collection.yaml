@@ -1,0 +1,64 @@
+garbage_collection:
+  ros__parameters:
+    # === 相机参数 ===
+    camera_topic: /camera/image_raw
+    camera_info_topic: /camera/camera_info
+    frame_width: 640
+    frame_height: 480
+
+    # === YOLO 检测参数 ===
+    yolo_model_path: /home/user/models/garbage_yolo.rknn  # RKNN 模型路径
+    confidence_threshold: 0.5   # 置信度阈值
+    nms_threshold: 0.45         # NMS IoU 阈值
+    use_rknn: false             # 是否使用 RKNN（false 则用 OpenCV DNN 回退）
+
+    # === Visual Servo Control ===
+    # PD 航向控制（角速度）
+    kp_heading: 0.008           # 比例系数
+    kd_heading: 0.001           # 微分系数
+    # PID 距离逼近（线速度）
+    kp_distance: 0.0005         # 比例系数
+    ki_distance: 0.00001        # 积分系数
+    kd_distance: 0.0001         # 微分系数
+
+    # 死区阈值（像素）— 防止末端震荡
+    dead_zone_x: 15             # 横向死区（像素）
+    dead_zone_y: 10             # 纵向死区（像素）
+    dead_zone_area: 500         # 面积死区（像素²）
+
+    # 目标面积基准（像素²）— 用于距离判断
+    target_area_ref: 15000
+    approach_area_threshold: 20000  # 面积大于此值认为已到抓取距离
+
+    # 速度限制
+    max_angular_z: 0.5          # 最大角速度 (rad/s)
+    max_linear_x: 0.3           # 最大线速度 (m/s)
+    min_linear_x: 0.02          # 最小线速度 (m/s)
+
+    # 控制频率
+    control_rate: 30.0          # 视觉伺服控制频率 (Hz)
+
+    # === 机械臂参数 ===
+    arm_serial_port: /dev/servo_arm  # 机械臂串口
+    arm_baudrate: 115200              # 串口波特率
+    arm_servo_count: 4                # 舵机数量
+    # 舵机角度范围 [min, max] (度)
+    arm_servo_1_range: [0, 180]
+    arm_servo_2_range: [0, 180]
+    arm_servo_3_range: [0, 180]
+    arm_servo_4_range: [0, 180]
+    # 逆运动学参数（舵机臂长 mm）
+    arm_link_1: 50       # 底座到第一关节
+    arm_link_2: 80       # 第一关节到第二关节
+    arm_link_3: 100      # 第二关节到第三关节
+    arm_link_4: 60       # 第三关节到夹爪
+
+    # 夹取参数
+    grasp_duration: 3.0             # 夹取动作持续时间 (秒)
+    lift_height_angle: 90           # 抬起角度（度）
+    collect_position_angle: 45      # 回收放置角度（度）
+
+    # === 任务状态 ===
+    detect_timeout: 30.0            # 检测超时 (秒)
+    approach_timeout: 60.0          # 逼近超时 (秒)
+    max_retry_count: 3              # 最大重试次数

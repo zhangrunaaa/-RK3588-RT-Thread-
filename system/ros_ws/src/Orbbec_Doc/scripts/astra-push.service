@@ -1,0 +1,24 @@
+[Unit]
+Description=Orbbec Astra Pro 实时 MJPEG 推流服务
+Documentation=https://github.com/orbbec/ros2_astra_camera
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/rock/Desktop/rock_ws/ros_ws/src/Orbbec_Doc/scripts/camera_push.py \
+    --host www.xinxun.online \
+    --port 5000 \
+    --device 0 \
+    --width 640 \
+    --height 480 \
+    --jpeg-quality 80
+
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

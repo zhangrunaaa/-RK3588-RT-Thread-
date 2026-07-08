@@ -1,0 +1,44 @@
+[
+  {
+    "id": 1,
+    "model": 1289,
+    "position": 144,
+    "speed": 0,
+    "voltage": 80
+  },
+  {
+    "id": 2,
+    "model": 1289,
+    "position": 2107,
+    "speed": 0,
+    "voltage": 80
+  },
+  {
+    "id": 3,
+    "model": 1289,
+    "position": 2038,
+    "speed": 0,
+    "voltage": 80
+  },
+  {
+    "id": 4,
+    "model": 1289,
+    "position": 1904,
+    "speed": 0,
+    "voltage": 80
+  },
+  {
+    "id": 5,
+    "model": 1289,
+    "position": 47,
+    "speed": 0,
+    "voltage": 79
+  },
+  {
+    "id": 6,
+    "model": 1289,
+    "position": 1401,
+    "speed": 0,
+    "voltage": 80
+  }
+]

@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>高德地图 - 路线规划</title>
+  <!-- AMap JS API v2.0（安全密钥必须先于脚本加载） -->
+  <script>
+  window._AMapSecurityConfig = {
+    securityJsCode: '16b4e39c856c39de414511912f761933',
+  };
+  </script>
+  <script src="https://webapi.amap.com/maps?v=2.0&key=2433bf2297569686b49e2af10539530e&plugin=AMap.Geolocation,AMap.Riding,AMap.Driving,AMap.Walking,AMap.Transfer,AMap.ToolBar,AMap.Scale&_=1661234567"></script>
+
+  <!-- ============================================================ -->
+  <!--  STYLES                                                      -->
+  <!--  迁移 Vue: 拆解为各 .vue 文件的 <style scoped>               -->
+  <!--  迁移 React: 拆解为 CSS Modules 或 styled-components         -->
+  <!-- ============================================================ -->
+  <style>
+    /* ----- Reset & Base ----- */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 14px; color: #333; background: #f5f5f5; }
+
+    /* ============================================================ */
+    /* COMPONENT: MapContainer                                      */
+    /* ============================================================ */
+    #map-container { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; }
+    #map-fallback { display: none; position: fixed; inset: 0; z-index: 2; flex-direction: column; align-items: center; justify-content: center; background: #f5f5f5; gap: 16px; }
+    #map-fallback.visible { display: flex; }
+    #map-fallback h2 { font-size: 20px; color: #333; }
+    #map-fallback p { font-size: 14px; color: #888; }
+    #map-fallback button { padding: 8px 24px; border: none; border-radius: 6px; background: #1890ff; color: #fff; font-size: 14px; cursor: pointer; }
+    #map-fallback button:hover { background: #40a9ff; }
+
+    /* ============================================================ */
+    /* COMPONENT: TopBar (button + mode indicator)                  */
+    /* ============================================================ */
+    #top-bar {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 100;
+      display: flex; align-items: center; gap: 12px;
+      background: rgba(255,255,255,0.95); backdrop-filter: blur(10px);
+      padding: 8px 16px; border-radius: 10px;
+      box-shadow: 0 2px 16px rgba(0,0,0,0.12);
+    }
+    #mode-indicator { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #666; white-space: nowrap; }
+    #mode-indicator .dot {
+      width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+      background: #52c41a; transition: background 0.3s;
+    }
+    #mode-indicator .dot.idle    { background: #52c41a; }
+    #mode-indicator .dot.selecting { background: #1890ff; }
+    #mode-indicator .dot.loading { background: #faad14; animation: pulse-dot 1s infinite; }
+    #mode-indicator .dot.error   { background: #ff4d4f; }
+    #mode-indicator .dot.routed  { background: #52c41a; }
+
+    #set-target-btn {
+      padding: 8px 22px; border: none; border-radius: 6px; font-size: 14px; cursor: pointer;
+      background: #1890ff; color: #fff; font-weight: 500;
+      transition: all 0.2s ease; white-space: nowrap;
+    }
+    #set-target-btn:hover:not(:disabled) { background: #40a9ff; }
+    #set-target-btn.active {
+      background: #ff4d4f; box-shadow: 0 0 0 3px rgba(255,77,79,0.3);
+    }
+    #set-target-btn.active:hover { background: #ff7875; }
+    #set-target-btn:disabled { background: #d9d9d9; color: #999; cursor: not-allowed; }
+
+    /* ============================================================ */
+    /* COMPONENT: StartEndInfo                                      */
+    /* ============================================================ */
+    #start-end-info {
+      position: fixed; bottom: 36px; left: 50%; transform: translateX(-50%) translateY(20px); z-index: 100;
+      display: flex; align-items: center; gap: 10px;
+      background: rgba(255,255,255,0.95); backdrop-filter: blur(10px);
+      padding: 10px 22px; border-radius: 10px;
+      box-shadow: 0 2px 16px rgba(0,0,0,0.12);
+      font-size: 13px; opacity: 0; visibility: hidden;
+      transition: all 0.3s ease;
+    }
+    #start-end-info.visible { opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0); }
+    #start-end-info .label { color: #888; }
+    #start-end-info .address { color: #333; font-weight: 500; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #start-end-info .sep { color: #ccc; font-size: 16px; }
+
+    /* ============================================================ */
+    /* COMPONENT: RouteInfoPanel                                    */
+    /* ============================================================ */
+    #info-panel {
+      position: fixed; top: 80px; right: 16px; z-index: 100;
+      width: 340px; max-height: calc(100vh - 100px);
+      background: rgba(255,255,255,0.97); backdrop-filter: blur(10px);
+      border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,0.12);
+      overflow: hidden;
+      transform: translateX(calc(100% + 24px)); opacity: 0;
+      transition: transform 0.35s ease, opacity 0.35s ease;
+    }
+    #info-panel.visible { transform: translateX(0); opacity: 1; }
+    #info-panel .panel-header {
+      padding: 16px 20px 12px; font-size: 16px; font-weight: 600; color: #222;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    #route-summary {
+      display: flex; gap: 0;
+      padding: 0; border-bottom: 1px solid #f5f5f5;
+    }
+    #route-summary .stat {
+      flex: 1; padding: 16px 12px; text-align: center;
+    }
+    #route-summary .stat:first-child { border-right: 1px solid #f5f5f5; }
+    #route-summary .stat-value { font-size: 22px; font-weight: 700; color: #1890ff; line-height: 1.3; }
+    #route-summary .stat-label { font-size: 12px; color: #999; margin-top: 2px; }
+
+    #route-steps { padding: 8px 0 12px; max-height: 340px; overflow-y: auto; }
+    #route-steps .step {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 10px 20px; border-bottom: 1px solid #f8f8f8;
+    }
+    #route-steps .step:last-child { border-bottom: none; }
+    #route-steps .step-icon { flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; margin-top: 1px; }
+    #route-steps .step-icon.start { background: #52c41a; }
+    #route-steps .step-icon.end   { background: #ff4d4f; }
+    #route-steps .step-icon.move  { background: #1890ff; }
+    #route-steps .step-icon.turn-left  { background: #1890ff; }
+    #route-steps .step-icon.turn-right { background: #1890ff; }
+    #route-steps .step-icon.straight   { background: #1890ff; }
+    #route-steps .step-body { flex: 1; min-width: 0; }
+    #route-steps .step-text { font-size: 13px; color: #333; line-height: 1.5; }
+    #route-steps .step-dist { font-size: 11px; color: #999; margin-top: 2px; }
+
+    #route-steps .loading-msg,
+    #route-steps .empty-msg { padding: 32px 20px; text-align: center; color: #999; font-size: 13px; }
+
+    #route-error {
+      padding: 20px; text-align: center; color: #ff4d4f; font-size: 13px;
+      display: none;
+    }
+    #route-error.visible { display: block; }
+
+    /* ============================================================ */
+    /* COMPONENT: ToastContainer                                    */
+    /* ============================================================ */
+    #toast-container {
+      position: fixed; top: 16px; right: 16px; z-index: 1000;
+      display: flex; flex-direction: column; gap: 8px;
+      pointer-events: none; max-width: 340px;
+    }
+    .toast {
+      pointer-events: auto;
+      padding: 10px 18px; border-radius: 8px; color: #fff;
+      font-size: 13px; line-height: 1.5;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+      animation: toast-slide-in 0.3s ease forwards;
+    }
+    .toast.removing { animation: toast-slide-out 0.3s ease forwards; }
+    .toast.toast--error   { background: #ff4d4f; }
+    .toast.toast--warn    { background: #faad14; color: #333; }
+    .toast.toast--success { background: #52c41a; }
+    .toast.toast--info    { background: #1890ff; }
+
+    /* ============================================================ */
+    /* MARKERS: 自定义 Marker 样式 (通过 content 属性渲染)           */
+    /* ============================================================ */
+    /* 用户定位 - 蓝色脉冲圆点 */
+    .user-marker { width: 28px; height: 28px; position: relative; display: flex; align-items: center; justify-content: center; }
+    .user-marker .dot {
+      width: 16px; height: 16px; border-radius: 50%;
+      background: #1890ff; border: 3px solid #fff;
+      box-shadow: 0 0 0 2px rgba(24,144,255,0.4);
+      z-index: 2; position: relative;
+    }
+    .user-marker .ring {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 16px; height: 16px; border-radius: 50%;
+      border: 2px solid rgba(24,144,255,0.3);
+      animation: marker-pulse 2s ease-out infinite;
+    }
+    .user-marker .ring:nth-child(2) { animation-delay: 0.5s; }
+
+    /* 目标点 - 红色水滴形针 */
+    .target-marker { width: 30px; height: 40px; position: relative; }
+    .target-marker .pin {
+      width: 22px; height: 22px;
+      background: linear-gradient(135deg, #ff4d4f, #cf1322);
+      border: 3px solid #fff;
+      border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+      box-shadow: 0 2px 8px rgba(207,19,34,0.4);
+      position: relative; top: 4px; left: 4px;
+      animation: pin-drop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    .target-marker .pin::after {
+      content: ''; position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -50%); width: 6px; height: 6px;
+      background: #fff; border-radius: 50%;
+    }
+
+    /* ============================================================ */
+    /* ANIMATIONS                                                   */
+    /* ============================================================ */
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    @keyframes marker-pulse {
+      0% { width: 16px; height: 16px; opacity: 1; }
+      100% { width: 44px; height: 44px; opacity: 0; }
+    }
+    @keyframes pin-drop {
+      0% { transform: rotate(-45deg) translateY(-30px); opacity: 0; }
+      100% { transform: rotate(-45deg) translateY(0); opacity: 1; }
+    }
+    @keyframes toast-slide-in {
+      from { opacity: 0; transform: translateX(40px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes toast-slide-out {
+      from { opacity: 1; transform: translateX(0); }
+      to   { opacity: 0; transform: translateX(40px); }
+    }
+
+
+    /* ============================================================ */
+    /* COMPONENT: ModeSelector                                       */
+    /* ============================================================ */
+    #mode-selector {
+      position: relative;
+      z-index: 200;
+    }
+    .ms-trigger {
+      display: flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border: 1px solid #e8e8e8; border-radius: 6px;
+      background: #fff; font-size: 13px; color: #333; cursor: pointer;
+      transition: border-color 0.2s, box-shadow 0.2s; white-space: nowrap;
+      min-width: 90px;
+    }
+    .ms-trigger:hover:not(:disabled) { border-color: #1890ff; }
+    .ms-trigger:disabled { opacity: 0.5; cursor: not-allowed; }
+    .ms-trigger .ms-arrow { font-size: 10px; color: #999; margin-left: 4px; transition: transform 0.2s; }
+    .ms-trigger.open .ms-arrow { transform: rotate(180deg); }
+    .ms-dropdown {
+      position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+      min-width: 140px; background: #fff; border-radius: 8px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.15); overflow: hidden;
+      opacity: 0; visibility: hidden; transition: opacity 0.2s ease, visibility 0.2s ease;
+    }
+    .ms-dropdown.open { opacity: 1; visibility: visible; }
+    .ms-option {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 16px; font-size: 14px; color: #333; cursor: pointer;
+      transition: background 0.15s; border-bottom: 1px solid #f5f5f5;
+    }
+    .ms-option:last-child { border-bottom: none; }
+    .ms-option:hover { background: #f0f8ff; }
+    .ms-option.active { background: #e6f7ff; color: #1890ff; font-weight: 500; }
+    .ms-option .ms-option-icon { font-size: 16px; width: 24px; text-align: center; }
+    .ms-option .ms-option-label { flex: 1; }
+    .ms-option .ms-check { color: #1890ff; font-size: 12px; opacity: 0; }
+    .ms-option.active .ms-check { opacity: 1; }
+    /* 公交/地铁/步行步骤图标 */
+    #route-steps .step-icon.bus    { background: #fa8c16; }
+    #route-steps .step-icon.subway { background: #722ed1; }
+    #route-steps .step-icon.walk   { background: #52c41a; }
+    #route-steps .step-detail { font-size: 11px; color: #888; margin-top: 2px; line-height: 1.4; }
+
+    /* ============================================================ */
+    /* RESPONSIVE                                                   */
+    /* ============================================================ */
+    @media (max-width: 640px) {
+      #top-bar { top: 12px; padding: 6px 12px; gap: 6px; flex-wrap: wrap; justify-content: center; }
+      .ms-trigger { min-width: 70px; font-size: 12px; padding: 5px 8px; }
+      .ms-dropdown { min-width: 120px; }
+      #info-panel { width: calc(100vw - 24px); right: 12px; top: auto; bottom: 12px; max-height: 45vh; }
+      #route-steps { max-height: 200px; }
+      #start-end-info { font-size: 12px; padding: 8px 14px; max-width: calc(100vw - 24px); }
+      #start-end-info .address { max-width: 100px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ============================================================ -->
+<!-- APP ROOT                                                    -->
+<!-- Vue: <div id="app"> 挂载点                                   -->
+<!-- React: ReactDOM.createRoot(document.getElementById('app'))   -->
+<!-- ============================================================ -->
+<div id="app">
+
+  <!-- ============================================================ -->
+  <!-- COMPONENT: MapContainer                                      -->
+  <!-- Vue: <MapContainer />                                        -->
+  <!-- React: <MapContainer />                                      -->
+  <!-- ============================================================ -->
+  <div id="map-container"></div>
+
+  <!-- 地图加载失败时显示 -->
+  <div id="map-fallback">
+    <h2>地图加载失败</h2>
+    <p>请检查 API Key 和网络连接，然后重新加载页面</p>
+    <button onclick="location.reload()">重新加载</button>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- COMPONENT: TopBar（含模式指示器 + 设置目标按钮）              -->
+  <!-- Vue: <TopBar />                                              -->
+  <!-- React: <TopBar />                                            -->
+  <!-- ============================================================ -->
+  <div id="top-bar">
+    <div id="mode-indicator">
+      <span class="dot idle" id="mode-dot"></span>
+      <span id="mode-text">初始化中...</span>
+    </div>
+
+    <!-- [new] ModeSelector -->
+    <div id="mode-selector">
+      <button id="mode-selector-btn" class="ms-trigger" disabled>
+        <span id="ms-current-icon">🚲</span>
+        <span id="ms-current-label">骑行</span>
+        <span class="ms-arrow">▾</span>
+      </button>
+      <div id="ms-dropdown" class="ms-dropdown"></div>
+    </div>
+
+    <button id="set-target-btn" disabled>定位中...</button>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- COMPONENT: StartEndInfo                                      -->
+  <!-- Vue: <StartEndInfo />                                        -->
+  <!-- React: <StartEndInfo />                                      -->
+  <!-- ============================================================ -->
+  <div id="start-end-info">
+    <span class="label">起点</span>
+    <span class="address" id="start-addr">--</span>
+    <span class="sep">→</span>
+    <span class="label">终点</span>
+    <span class="address" id="end-addr">--</span>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- COMPONENT: RouteInfoPanel                                    -->
+  <!-- Vue: <RouteInfoPanel />                                      -->
+  <!-- React: <RouteInfoPanel />                                    -->
+  <!-- ============================================================ -->
+  <div id="info-panel">
+    <div class="panel-header">
+      <span id="panel-header-text">🚲 骑行路线</span>
+    </div>
+    <div id="route-summary">
+      <div class="stat">
+        <div class="stat-value" id="route-distance">--</div>
+        <div class="stat-label">总距离</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="route-duration">--</div>
+        <div class="stat-label">预计耗时</div>
+      </div>
+    </div>
+    <div id="route-steps">
+      <div class="empty-msg">请先设置目标位置</div>
+    </div>
+    <div id="route-error">
+      <span id="route-error-msg"></span>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- COMPONENT: ToastContainer                                    -->
+  <!-- Vue: <ToastContainer />                                      -->
+  <!-- React: <ToastContainer />                                    -->
+  <!-- ============================================================ -->
+  <div id="toast-container"></div>
+</div>
+
+<!-- ============================================================ -->
+// JAVASCRIPT
+// 迁移 Vue: 各 MODULE 拆解为 composables/useXxx.js
+// 迁移 React: 各 MODULE 拆解为 hooks/useXxx.js
+// ================================================================
+<script>
+'use strict';
+
+// ==============================================================
+// MODULE: State — 应用中心状态
+// Vue: stores/app.js (Pinia) 或 composables/useAppState.js
+// React: stores/appStore.js (Zustand) 或 context/AppContext.js
+// ==============================================================
+const State = {
+  map: null,                    // AMap.Map 实例
+  AMap: null,                   // AMap 命名空间
+
+  // 用户定位
+  userPosition: null,           // { lng, lat }
+  userMarker: null,             // AMap.Marker
+  isLocationReady: false,       // 定位是否完成
+
+  // 目标点
+  targetPosition: null,         // { lng, lat } | null
+  targetMarker: null,           // AMap.Marker | null
+  targetAddress: '',
+
+  // 模式
+  currentMode: 'riding',        // 当前路线规划模式
+  selectionMode: false,         // 目标选择模式是否激活
+
+  // 路线
+  routeData: null,              // 标准化后的路线数据
+  routeLoading: false,
+  trajectoryPolyline: null,     // 自定义轨迹线（Polyline 实例）
+
+  // 服务（按需懒加载）
+  ridingService: null,         // AMap.Riding 实例（骑行/电动车）
+  drivingService: null,        // AMap.Driving 实例
+  ebikeService: null,          // AMap.Riding 实例（电动车，可独立策略）
+  walkingService: null,        // AMap.Walking 实例
+  transferService: null,       // AMap.Transfer 实例
+};
+
+
+// ==============================================================
+// MODULE: MODE_CONFIG — 路线规划模式配置表
+// ==============================================================
+const MODE_CONFIG = {
+  driving: {
+    label: '驾车', icon: '🚗', serviceKey: 'drivingService',
+    ServiceClass: 'Driving', policy: 'DrivingPolicy.LEAST_TIME',
+    resultRouteKey: 'routes', stepKey: 'steps', isTransit: false,
+  },
+  riding: {
+    label: '骑行', icon: '🚲', serviceKey: 'ridingService',
+    ServiceClass: 'Riding', policy: 'RidingPolicy.LEAST_TIME',
+    resultRouteKey: 'routes', stepKey: 'rides', isTransit: false,
+  },
+  ebike: {
+    label: '电动车', icon: '🛵', serviceKey: 'ebikeService',
+    ServiceClass: 'Riding', policy: 'RidingPolicy.LEAST_TIME',
+    resultRouteKey: 'routes', stepKey: 'rides', isTransit: false,
+  },
+  walking: {
+    label: '步行', icon: '🚶', serviceKey: 'walkingService',
+    ServiceClass: 'Walking', policy: null,
+    resultRouteKey: 'routes', stepKey: 'steps', isTransit: false,
+  },
+  transit: {
+    label: '公交', icon: '🚌', serviceKey: 'transferService',
+    ServiceClass: 'Transfer', policy: 'TransferPolicy.LEAST_TIME',
+    resultRouteKey: 'plans', stepKey: 'segments', isTransit: true,
+  },
+};
+// ==============================================================
+// MODULE: ErrorModule — Toast 通知
+// Vue: composables/useToast.js
+// React: hooks/useToast.js
+// ==============================================================
+const ErrorModule = (function() {
+  const container = document.getElementById('toast-container');
+  const DURATION = { error: 5000, warn: 3500, success: 3000, info: 3000 };
+  let count = 0;
+
+  function show(message, type) {
+    const toast = document.createElement('div');
+    toast.className = 'toast toast--' + type;
+    toast.textContent = message;
+    container.appendChild(toast);
+    count++;
+
+    // 最多堆叠 3 条，移除最早
+    while (container.children.length > 3) {
+      const first = container.firstChild;
+      first.classList.add('removing');
+      setTimeout(function() { if (first.parentNode) { container.removeChild(first); count--; } }, 300);
+    }
+
+    var timer = setTimeout(function() {
+      toast.classList.add('removing');
+      setTimeout(function() {
+        if (toast.parentNode) { container.removeChild(toast); count--; }
+      }, 300);
+    }, DURATION[type] || 3000);
+  }
+
+  return {
+    error:   function(msg) { show(msg, 'error'); },
+    warn:    function(msg) { show(msg, 'warn'); },
+    success: function(msg) { show(msg, 'success'); },
+    info:    function(msg) { show(msg, 'info'); },
+  };
+})();
+
+// ==============================================================
+// MODULE: MapModule — 地图初始化和基础交互
+// Vue: composables/useMap.js
+// React: hooks/useMap.js
+// ==============================================================
+const MapModule = (function() {
+  // 地图点击回调（由 TargetModule 注册）
+  var _clickHandler = null;
+
+  return {
+    /**
+     * 初始化高德地图
+     * @param {Object} AMap - AMap 命名空间
+     * @param {string} key - 高德地图 API Key
+     */
+    init: function(AMap, key) {
+      State.AMap = AMap;
+
+      State.map = new AMap.Map('map-container', {
+        zoom: 14,
+        center: [116.397428, 39.90923], // 默认北京中心
+        resizeEnable: true,
+        layers: [new AMap.TileLayer()],
+      });
+
+      // 添加控件
+      State.map.addControl(new AMap.ToolBar({
+        position: { top: 80, right: 16 },
+      }));
+      State.map.addControl(new AMap.Scale());
+
+      // 地图点击事件
+      State.map.on('click', function(e) {
+        if (typeof _clickHandler === 'function') {
+          _clickHandler(e.lnglat);
+        }
+      });
+
+      return State.map;
+    },
+
+    /**
+     * 注册地图点击回调（由 TargetModule 调用）
+     */
+    setMapClickHandler: function(handler) {
+      _clickHandler = handler;
+    },
+
+    /**
+     * 自适应视口，让所有传入的覆盖物可见
+     * @param {Array} overlays - AMap 覆盖物数组
+     */
+    fitToOverlays: function(overlays) {
+      if (!State.map || !overlays || overlays.length === 0) return;
+      State.map.setFitView(overlays, false, [60, 60, 60, 60]);
+    },
+
+    /**
+     * 获取当前地图实例
+     */
+    getMap: function() { return State.map; },
+  };
+})();
+
+// ==============================================================
+// MODULE: LocationModule — 用户定位与位置标记
+// Vue: composables/useGeolocation.js
+// React: hooks/useGeolocation.js
+// ==============================================================
+const LocationModule = (function() {
+  /** 创建用户位置 Marker（蓝色脉冲圆点） */
+  function createUserMarker(position) {
+    if (State.userMarker) {
+      State.map.remove(State.userMarker);
+    }
+
+    var container = document.createElement('div');
+    container.className = 'user-marker';
+    container.innerHTML = '<div class="dot"></div><div class="ring"></div><div class="ring"></div>';
+
+    var marker = new State.AMap.Marker({
+      position: [position.lng, position.lat],
+      content: container,
+      zIndex: 120,
+      offset: new State.AMap.Pixel(-14, -14),
+    });
+
+    State.userMarker = marker;
+    State.map.add(marker);
+    return marker;
+  }
+
+  return {
+    /**
+     * 获取用户当前位置
+     * @param {Function} onComplete - 定位成功后回调
+     */
+    getCurrentPosition: function(onComplete) {
+      var geolocation = new State.AMap.Geolocation({
+        enableHighAccuracy: true,
+        timeout: 10000,
+        zoomToAccuracy: false,
+      });
+
+      geolocation.getCurrentPosition(function(status, result) {
+        if (status === 'complete') {
+          var pos = {
+            lng: result.position.lng,
+            lat: result.position.lat,
+          };
+          State.userPosition = pos;
+          State.isLocationReady = true;
+
+          // 地图中心移至用户位置
+          State.map.setCenter([pos.lng, pos.lat]);
+          createUserMarker(pos);
+
+          ErrorModule.success('定位成功');
+
+          if (typeof onComplete === 'function') {
+            onComplete(null, pos);
+          }
+        } else {
+          // 定位失败，使用默认坐标
+          var defaultPos = { lng: 116.397428, lat: 39.90923 };
+          State.userPosition = defaultPos;
+          State.isLocationReady = true;
+
+          var msg = result && result.message ? result.message : '未知错误';
+          ErrorModule.warn('定位失败：' + msg + '，已使用默认位置');
+
+          if (typeof onComplete === 'function') {
+            onComplete(new Error(msg), defaultPos);
+          }
+        }
+      });
+    },
+  };
+})();
+
+// ==============================================================
+// MODULE: TargetModule — 目标点选择
+// Vue: composables/useTargetSelector.js
+// React: hooks/useTargetSelector.js
+// ==============================================================
+const TargetModule = (function() {
+  /** 创建目标位置 Marker（红色水滴形针） */
+  function createTargetMarker(position) {
+    // 移除旧 Marker
+    if (State.targetMarker) {
+      State.map.remove(State.targetMarker);
+      State.targetMarker = null;
+    }
+
+    var container = document.createElement('div');
+    container.className = 'target-marker';
+    container.innerHTML = '<div class="pin"></div>';
+
+    var marker = new State.AMap.Marker({
+      position: [position.lng, position.lat],
+      content: container,
+      zIndex: 110,
+      offset: new State.AMap.Pixel(-14, -30),
+    });
+
+    State.targetMarker = marker;
+    State.map.add(marker);
+    return marker;
+  }
+
+  /** 更新模式状态和 UI */
+  function updateModeUI() {
+    var dot = document.getElementById('mode-dot');
+    var text = document.getElementById('mode-text');
+    var btn = document.getElementById('set-target-btn');
+
+    if (State.selectionMode) {
+      dot.className = 'dot selecting';
+      text.textContent = '请点击地图选择目标位置';
+      btn.className = 'active';
+      btn.textContent = '取消选择';
+      document.body.style.cursor = 'crosshair';
+    } else {
+      document.body.style.cursor = '';
+      if (State.routeData) {
+        dot.className = 'dot routed';
+        text.textContent = '路线已规划';
+        btn.className = '';
+        btn.textContent = '重新设置';
+      } else if (State.targetPosition) {
+        dot.className = 'dot idle';
+        text.textContent = '已标记目标点';
+        btn.className = '';
+        btn.textContent = '重新设置';
+      } else {
+        dot.className = 'dot idle';
+        text.textContent = '就绪';
+        btn.className = '';
+        btn.textContent = '设置目标位置';
+      }
+    }
+  }
+
+  /** 地图点击处理（仅在 selectionMode 时被 MapModule 调用） */
+  function handleMapClick(lnglat) {
+    if (!State.selectionMode) return;
+    if (!State.isLocationReady) {
+      ErrorModule.warn('定位尚未完成，请稍候');
+      return;
+    }
+    if (State.routeLoading) return;
+
+    var pos = { lng: lnglat.lng, lat: lnglat.lat };
+    State.targetPosition = pos;
+
+    // 清除旧路线
+    RouteModule.clearRoute();
+
+    // 创建/替换目标点 Marker
+    createTargetMarker(pos);
+
+    // 更新 UI
+    UIModule.updateStartEndInfo();
+    UIModule.showRouteLoading();
+
+    // 启动路径规划
+    RouteModule.planRoute(State.userPosition, pos);
+  }
+
+  return {
+    /**
+     * 初始化：注册地图点击回调
+     */
+    init: function() {
+      MapModule.setMapClickHandler(handleMapClick);
+
+      // 监听 Escape 退出选择模式
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && State.selectionMode) {
+          State.selectionMode = false;
+          updateModeUI();
+        }
+      });
+    },
+
+    /**
+     * 切换选择模式
+     */
+    toggleMode: function() {
+      if (!State.isLocationReady) return;
+
+      State.selectionMode = !State.selectionMode;
+      updateModeUI();
+    },
+
+    /**
+     * 更新模式 UI（供外部调用）
+     */
+    updateUI: updateModeUI,
+  };
+})();
+
+// ==============================================================
+// ==============================================================
+// MODULE: RouteModule — 多模式路径规划
+// Vue: composables/useRoutePlanner.js
+// React: hooks/useRoutePlanner.js
+// ==============================================================
+const RouteModule = (function() {
+
+  function formatDistance(meters) {
+    if (meters == null) return '--';
+    if (meters >= 1000) return (meters / 1000).toFixed(1) + ' km';
+    return Math.round(meters) + ' m';
+  }
+
+  function formatDuration(seconds) {
+    if (seconds == null) return '--';
+    var h = Math.floor(seconds / 3600);
+    var m = Math.floor((seconds % 3600) / 60);
+    if (h > 0) return h + ' 小时 ' + m + ' 分钟';
+    return m + ' 分钟';
+  }
+
+  /**
+   * 根据 mode 懒加载对应的 AMap 路径规划服务
+   */
+  function getOrCreateService(modeId) {
+    var config = MODE_CONFIG[modeId];
+    if (!config) return null;
+
+    var service = State[config.serviceKey];
+    if (!service) {
+      var AMap = State.AMap;
+      var opts = { hideMarkers: true, extensions: 'all' };
+
+      if (config.policy) {
+        var parts = config.policy.split('.');
+        var val = AMap;
+        for (var i = 0; i < parts.length; i++) {
+          val = val[parts[i]];
+        }
+        if (val !== undefined) opts.policy = val;
+      }
+
+      if (modeId === 'transit') {
+        opts.city = '北京';
+        opts.panel = false;
+      }
+
+      service = new AMap[config.ServiceClass](opts);
+      State[config.serviceKey] = service;
+    }
+    return service;
+  }
+
+  /**
+   * 将不同模式的原始路线数据标准化为统一格式
+   */
+  function normalizeRouteData(raw, modeId) {
+    var config = MODE_CONFIG[modeId];
+    var normalized = {
+      distance: raw.distance || 0,
+      time: raw.time || raw.duration || 0,
+      mode: modeId,
+      steps: [],
+    };
+
+    if (config.isTransit) {
+      // 公交模式：从 plan.segments 解析
+      normalized.steps.push({ type: 'start', instruction: '出发', distance: 0 });
+      var segments = raw.segments || [];
+      for (var i = 0; i < segments.length; i++) {
+        var seg = segments[i];
+        if (seg.walking) {
+          var walkSteps = seg.walking.steps || [];
+          for (var j = 0; j < walkSteps.length; j++) {
+            normalized.steps.push({
+              type: 'walk',
+              instruction: walkSteps[j].instruction || '步行',
+              distance: walkSteps[j].distance || 0,
+            });
+          }
+        }
+        if (seg.buslines && seg.buslines.length > 0) {
+          for (var k = 0; k < seg.buslines.length; k++) {
+            var line = seg.buslines[k];
+            normalized.steps.push({
+              type: line.type === 'subway' ? 'subway' : 'bus',
+              instruction: (line.type === 'subway' ? '乘坐地铁 ' : '乘坐公交 ') + (line.name || ''),
+              distance: line.distance || 0,
+              lines: [line.name],
+              stationCount: line.via_num || 0,
+              departureStop: line.departure_stop && line.departure_stop.name,
+              arrivalStop: line.arrival_stop && line.arrival_stop.name,
+            });
+          }
+        }
+      }
+      normalized.steps.push({ type: 'end', instruction: '到达目的地', distance: 0 });
+    } else {
+      // 非公交模式：从 route.steps 或 route.rides 读取
+      var rawSteps = raw[config.stepKey] || [];
+      normalized.steps.push({ type: 'start', instruction: '出发', distance: 0 });
+      for (var i = 0; i < rawSteps.length; i++) {
+        var s = rawSteps[i];
+        var stepType = 'move';
+        var instr = s.instruction || '';
+        if (instr.indexOf('左') !== -1) stepType = 'turn-left';
+        else if (instr.indexOf('右') !== -1) stepType = 'turn-right';
+        else if (instr.indexOf('直') !== -1) stepType = 'straight';
+        else if (instr.indexOf('掉头') !== -1) stepType = 'turn-left';
+        normalized.steps.push({
+          type: stepType,
+          instruction: instr,
+          distance: s.distance || 0,
+          path: s.path || [],
+        });
+      }
+      normalized.steps.push({ type: 'end', instruction: '到达目的地', distance: 0 });
+    }
+
+    return normalized;
+  }
+
+  return {
+    init: function() {},
+
+    getService: getOrCreateService,
+
+    /**
+     * 切换规划模式
+     */
+    setMode: function(modeId) {
+      if (!MODE_CONFIG[modeId] || modeId === State.currentMode) return;
+      State.currentMode = modeId;
+
+      // 清除当前路线
+      RouteModule.clearRoute();
+
+      // 更新 UI
+      UIModule.updateModeUI();
+      ModeSelector.updateUI();
+
+      // 如果已有起终点，自动重新规划
+      if (State.targetPosition && State.userPosition) {
+        UIModule.showRouteLoading();
+        RouteModule.planRoute(State.userPosition, State.targetPosition);
+      }
+    },
+
+    /**
+     * 根据当前模式规划路线
+     */
+    planRoute: function(origin, destination) {
+      if (State.routeLoading) return;
+
+      var mode = State.currentMode;
+      var config = MODE_CONFIG[mode];
+      var service = getOrCreateService(mode);
+      if (!service) return;
+
+      State.routeLoading = true;
+      UIModule.showRouteLoading();
+
+      service.search(
+        [origin.lng, origin.lat],
+        [destination.lng, destination.lat],
+        function(status, result) {
+          State.routeLoading = false;
+
+          if (status === 'complete' && result) {
+            var rawData = result[config.resultRouteKey];
+            if (rawData && rawData.length > 0) {
+              var raw = rawData[0];
+
+              // 标准化数据
+              State.routeData = normalizeRouteData(raw, mode);
+
+              // 绘制自定义轨迹线
+              UIModule.drawTrajectory(raw, config);
+
+              // 显示路线信息
+              UIModule.displayRouteInfo(State.routeData);
+
+              var overlays = [State.userMarker, State.targetMarker];
+              MapModule.fitToOverlays(overlays);
+
+              State.selectionMode = false;
+              TargetModule.updateUI();
+
+              ErrorModule.success('路线规划成功');
+              return;
+            }
+          }
+
+          // 规划失败
+          var errMsg = '路线规划失败';
+          if (result && result.message) errMsg += '：' + result.message;
+          else if (result && result.info) errMsg += '：' + result.info;
+
+          State.routeData = null;
+          UIModule.showRouteError(errMsg);
+          ErrorModule.error(errMsg);
+
+          State.selectionMode = false;
+          TargetModule.updateUI();
+        }
+      );
+    },
+
+    /**
+     * 清除当前路线
+     */
+    clearRoute: function() {
+      var config = MODE_CONFIG[State.currentMode];
+      if (config) {
+        var service = State[config.serviceKey];
+        if (service) service.clear();
+      }
+      State.routeData = null;
+      UIModule.clearRouteInfo();
+    },
+
+    formatDistance: formatDistance,
+    formatDuration: formatDuration,
+  };
+})();// ==============================================================
+// MODULE: UIModule — 界面更新
+// Vue: composables/useUI.js
+// React: hooks/useUI.js
+// ==============================================================
+const UIModule = (function() {
+  /** 根据步骤对象获取图标类型 */
+  function getStepIcon(step) {
+    if (!step) return 'move';
+    // 如果步骤已标记标准类型（公交模式标准化后）
+    if (step.type === 'start') return 'start';
+    if (step.type === 'end') return 'end';
+    if (step.type === 'bus') return 'bus';
+    if (step.type === 'subway') return 'subway';
+    if (step.type === 'walk') return 'walk';
+    // 根据指令文本判断方向
+    var instruction = step.instruction || (typeof step === 'string' ? step : '');
+    if (instruction.indexOf('左') !== -1) return 'turn-left';
+    if (instruction.indexOf('右') !== -1) return 'turn-right';
+    if (instruction.indexOf('直') !== -1) return 'straight';
+    if (instruction.indexOf('掉头') !== -1) return 'turn-left';
+    return 'move';
+  }
+
+  /** 获取步骤图标文字 */
+  function getStepIconText(iconType) {
+    var map = { 'start': '起', 'end': '终', 'turn-left': '⬅', 'turn-right': '➡', 'straight': '↑', 'move': '→', 'bus': '🚌', 'subway': '🚇', 'walk': '🚶' };
+    return map[iconType] || '→';
+  }
+
+  return {
+    /**
+     * 更新起点/终点信息栏
+     */
+    /**
+     * 绘制自定义轨迹线
+     */
+    drawTrajectory: function(raw, config) {
+      // 清除旧轨迹
+      UIModule.clearTrajectory();
+      // 提取路径坐标
+      var rawSteps = raw[config.stepKey] || [];
+      var path = [];
+      for (var i = 0; i < rawSteps.length; i++) {
+        var pts = rawSteps[i].path || [];
+        for (var j = 0; j < pts.length; j++) {
+          var p = pts[j];
+          path.push(Array.isArray(p) ? [p[0], p[1]] : [p.lng, p.lat]);
+        }
+      }
+      if (path.length < 2) return;
+      var AMap = State.AMap;
+      State.trajectoryPolyline = new AMap.Polyline({
+        path: path,
+        strokeColor: '#1890ff',
+        strokeWeight: 8,
+        strokeOpacity: 0.85,
+        strokeStyle: 'solid',
+        lineJoin: 'round',
+        lineCap: 'round',
+        zIndex: 50,
+        borderWeight: 3,
+        strokeColorBorder: '#0050b3',
+      });
+      State.trajectoryPolyline.setMap(State.map);
+    },
+    clearTrajectory: function() {
+      if (State.trajectoryPolyline) {
+        State.trajectoryPolyline.setMap(null);
+        State.trajectoryPolyline = null;
+      }
+    },
+    updateStartEndInfo: function() {
+      var el = document.getElementById('start-end-info');
+      var startAddr = document.getElementById('start-addr');
+      var endAddr = document.getElementById('end-addr');
+
+      if (State.userPosition) {
+        startAddr.textContent = State.userPosition.lng.toFixed(4) + ', ' + State.userPosition.lat.toFixed(4);
+      }
+      if (State.targetPosition) {
+        endAddr.textContent = State.targetPosition.lng.toFixed(4) + ', ' + State.targetPosition.lat.toFixed(4);
+      }
+
+      if (State.targetPosition) {
+        el.classList.add('visible');
+      } else {
+        el.classList.remove('visible');
+      }
+    },
+
+    /**
+     * 显示路线加载状态
+     */
+    showRouteLoading: function() {
+      document.getElementById('info-panel').classList.add('visible');
+      document.getElementById('route-distance').textContent = '--';
+      document.getElementById('route-duration').textContent = '--';
+      document.getElementById('route-steps').innerHTML = '<div class="loading-msg">⏳ 路线规划中...</div>';
+      document.getElementById('route-error').classList.remove('visible');
+
+      // 更新模式指示器
+      var dot = document.getElementById('mode-dot');
+      var text = document.getElementById('mode-text');
+      dot.className = 'dot loading';
+      text.textContent = '路线规划中...';
+    },
+
+    /**
+     * 显示路线信息
+     * @param {Object} route - 标准化后的路线数据
+     */
+    displayRouteInfo: function(route) {
+      document.getElementById('info-panel').classList.add('visible');
+      document.getElementById('route-error').classList.remove('visible');
+
+      // 动态更新面板标题
+      var cfg = MODE_CONFIG[State.currentMode];
+      document.getElementById('panel-header-text').textContent =
+        (cfg ? cfg.icon + ' ' + cfg.label + '路线' : '路线信息');
+
+      // 总距离和预计耗时
+      document.getElementById('route-distance').textContent = RouteModule.formatDistance(route.distance);
+      document.getElementById('route-duration').textContent = RouteModule.formatDuration(route.time);
+
+      // 生成步骤列表
+      var steps = route.steps || [];
+      var stepsHtml = '';
+      if (steps && steps.length > 0) {
+        for (var i = 0; i < steps.length; i++) {
+          var step = steps[i];
+          var iconType = getStepIcon(step);
+          var iconText = getStepIconText(iconType);
+          stepsHtml += '<div class="step">';
+          stepsHtml += '  <div class="step-icon ' + iconType + '">' + iconText + '</div>';
+          stepsHtml += '  <div class="step-body">';
+          stepsHtml += '    <div class="step-text">' + (step.instruction || '') + '</div>';
+          stepsHtml += '    <div class="step-dist">' + RouteModule.formatDistance(step.distance) + '</div>';
+          // 公交详情
+          if (step.type === 'bus' || step.type === 'subway') {
+            var detail = '';
+            if (step.stationCount) detail += step.stationCount + ' 站';
+            if (step.departureStop) detail += ' · 上: ' + step.departureStop;
+            if (step.arrivalStop) detail += ' · 下: ' + step.arrivalStop;
+            if (detail) stepsHtml += '    <div class="step-detail">' + detail + '</div>';
+          }
+          stepsHtml += '  </div>';
+          stepsHtml += '</div>';
+        }
+      } else {
+        stepsHtml = '<div class="empty-msg">暂无详细路线步骤</div>';
+      }
+
+      document.getElementById('route-steps').innerHTML = stepsHtml;
+
+      // 生成并显示坐标点信息（按路段分组，标注起点/拐点/终点和方向）
+      var coordGroups = [];
+      var totalPoints = 0;
+      for (var i = 0; i < steps.length; i++) {
+        var rawPath = steps[i].path || [];
+        if (rawPath.length === 0) continue;
+        var group = {
+          instruction: steps[i].instruction || '',
+          isStart: (i === 0),
+          isEnd: (i === steps.length - 1),
+          isTurn: (i > 0 && i < steps.length - 1),
+          points: [],
+        };
+        for (var j = 0; j < rawPath.length; j++) {
+          var p = rawPath[j];
+          group.points.push(Array.isArray(p) ? {lng: p[0], lat: p[1]} : {lng: p.lng, lat: p.lat});
+        }
+        coordGroups.push(group);
+        totalPoints += group.points.length;
+      }
+
+      var coordInfo = document.createElement('div');
+      coordInfo.id = 'route-coords';
+      coordInfo.style.cssText = 'padding: 12px 20px; border-top: 1px solid #f0f0f0;';
+
+      var toggleBtn = document.createElement('button');
+      toggleBtn.textContent = '展开路线: ' + totalPoints + ' 个坐标点';
+      toggleBtn.style.cssText = 'width:100%; background:none; border:1px solid #e8e8e8; border-radius:6px; padding:8px 12px; font-size:13px; color:#333; cursor:pointer; text-align:left;';
+      toggleBtn.onclick = function() {
+        var detail = document.getElementById('coord-detail');
+        if (detail.style.display === 'none') {
+          detail.style.display = 'block';
+          toggleBtn.textContent = '折叠坐标点 (' + totalPoints + ' 个)';
+        } else {
+          detail.style.display = 'none';
+          toggleBtn.textContent = '展开路线: ' + totalPoints + ' 个坐标点';
+        }
+      };
+      coordInfo.appendChild(toggleBtn);
+
+      // 复制轨迹按钮
+      var copyBtn = document.createElement('button');
+      copyBtn.textContent = '复制轨迹 (JSON)';
+      copyBtn.style.cssText = 'width:100%; background:#1890ff; color:#fff; border:none; border-radius:6px; padding:6px 12px; font-size:12px; cursor:pointer; margin-top:6px;';
+      copyBtn.onclick = function() {
+        // 拼装完整轨迹坐标数组 [[lng,lat], [lng,lat], ...]
+        var traj = [];
+        for (var g = 0; g < coordGroups.length; g++) {
+          for (var k = 0; k < coordGroups[g].points.length; k++) {
+            var pt = coordGroups[g].points[k];
+            traj.push([pt.lng, pt.lat]);
+          }
+        }
+        var json = JSON.stringify(traj, null, 2);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(json).then(function() {
+            copyBtn.textContent = '已复制! (' + traj.length + ' 个点)';
+            copyBtn.style.background = '#52c41a';
+            setTimeout(function() {
+              copyBtn.textContent = '复制轨迹 (JSON)';
+              copyBtn.style.background = '#1890ff';
+            }, 2000);
+          });
+        } else {
+          // fallback
+          var ta = document.createElement('textarea');
+          ta.value = json;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          copyBtn.textContent = '已复制! (' + traj.length + ' 个点)';
+          copyBtn.style.background = '#52c41a';
+          setTimeout(function() {
+            copyBtn.textContent = '复制轨迹 (JSON)';
+            copyBtn.style.background = '#1890ff';
+          }, 2000);
+        }
+        console.log('[Route] 完整轨迹坐标 (可直接用于算法):');
+        console.log(json);
+      };
+      coordInfo.appendChild(copyBtn);
+
+      var coordDetail = document.createElement('div');
+      coordDetail.id = 'coord-detail';
+      coordDetail.style.cssText = 'display:none; margin-top:8px; max-height:300px; overflow-y:auto; background:#f9f9f9; border-radius:6px; padding:10px; font-size:11px; font-family:monospace; line-height:1.7; color:#333;';
+
+      var coordHtml = '';
+      for (var g = 0; g < coordGroups.length; g++) {
+        var grp = coordGroups[g];
+
+        // 路段分隔标题
+        var groupLabel = '';
+        if (grp.isStart) groupLabel = '【起点】' + (grp.instruction ? ' → ' + grp.instruction : '');
+        else if (grp.isTurn) groupLabel = '【拐点】' + (grp.instruction ? ' → ' + grp.instruction : '');
+        else if (grp.isEnd) groupLabel = '【终点】';
+
+        coordHtml += '<div style="background:#e6f7ff; padding:4px 6px; margin:4px 0 2px; border-radius:4px; font-weight:600; font-size:12px; color:#1890ff;">' + groupLabel + '</div>';
+
+        for (var k = 0; k < grp.points.length; k++) {
+          var pt = grp.points[k];
+          var suffix = '';
+          if (grp.isStart && k === 0) suffix = ' ← 起点';
+          else if (grp.isEnd && k === grp.points.length - 1) suffix = ' ← 终点';
+          else if (k === 0 && grp.isTurn) suffix = ' ← 拐点';
+          coordHtml += '<div>' + pt.lng.toFixed(6) + ', ' + pt.lat.toFixed(6) + suffix + '</div>';
+        }
+
+        // 标注该路段的整体方向描述（从第一点到最后一个点的方位）
+        if (grp.points.length >= 2) {
+          var first = grp.points[0];
+          var last = grp.points[grp.points.length - 1];
+          var dx = last.lng - first.lng;
+          var dy = last.lat - first.lat;
+          var angle = Math.round(Math.atan2(dx, dy) * 180 / Math.PI);
+          if (angle < 0) angle += 360;
+          var dirName = '正北';
+          if (angle > 337.5 || angle <= 22.5) dirName = '正北';
+          else if (angle > 22.5 && angle <= 67.5) dirName = '东北';
+          else if (angle > 67.5 && angle <= 112.5) dirName = '正东';
+          else if (angle > 112.5 && angle <= 157.5) dirName = '东南';
+          else if (angle > 157.5 && angle <= 202.5) dirName = '正南';
+          else if (angle > 202.5 && angle <= 247.5) dirName = '西南';
+          else if (angle > 247.5 && angle <= 292.5) dirName = '正西';
+          else if (angle > 292.5 && angle <= 337.5) dirName = '西北';
+          coordHtml += '<div style="color:#999; padding-left:12px;">↗ 方向: ' + dirName + ' (' + angle + '°)</div>';
+        }
+      }
+
+      coordDetail.innerHTML = coordHtml;
+      coordInfo.appendChild(coordDetail);
+
+      // 移除旧的坐标面板（避免重复追加）
+      var oldCoord = document.getElementById('route-coords');
+      if (oldCoord) oldCoord.parentNode.removeChild(oldCoord);
+      // 添加坐标面板到 steps 下方
+      document.getElementById('route-steps').parentNode.appendChild(coordInfo);
+
+      // 同时在控制台输出带标注的结构化数据
+      console.log('[Route] 坐标点详情 (按路段分组):');
+      for (var g = 0; g < coordGroups.length; g++) {
+        var grp = coordGroups[g];
+        var grpLabel = '';
+        if (grp.isStart) grpLabel = '起点';
+        else if (grp.isTurn) grpLabel = '拐点';
+        else if (grp.isEnd) grpLabel = '终点';
+        console.log('--- ' + grpLabel + ': ' + grp.instruction + ' ---');
+        for (var k = 0; k < grp.points.length; k++) {
+          var pt = grp.points[k];
+          var tag = '';
+          if (grp.isStart && k === 0) tag = ' [起点]';
+          else if (grp.isEnd && k === grp.points.length - 1) tag = ' [终点]';
+          else if (k === 0 && grp.isTurn) tag = ' [拐点]';
+          console.log('  ' + pt.lng.toFixed(6) + ', ' + pt.lat.toFixed(6) + tag);
+        }
+      }
+    },
+
+    /**
+     * 显示路线错误
+     */
+    showRouteError: function(errMsg) {
+      document.getElementById('info-panel').classList.add('visible');
+      document.getElementById('route-distance').textContent = '--';
+      document.getElementById('route-duration').textContent = '--';
+      document.getElementById('route-steps').innerHTML = '';
+      document.getElementById('route-error-msg').textContent = errMsg;
+      document.getElementById('route-error').classList.add('visible');
+
+      // 更新模式指示器
+      var dot = document.getElementById('mode-dot');
+      var text = document.getElementById('mode-text');
+      dot.className = 'dot error';
+      text.textContent = '规划失败';
+    },
+
+    /**
+     * 清除路线信息
+     */
+    clearRouteInfo: function() {
+      document.getElementById('route-distance').textContent = '--';
+      document.getElementById('route-duration').textContent = '--';
+      document.getElementById('route-steps').innerHTML = '<div class="empty-msg">请先设置目标位置</div>';
+      document.getElementById('route-error').classList.remove('visible');
+
+      // 清除轨迹线
+      UIModule.clearTrajectory();
+
+      // 移除坐标面板
+      var oldCoord = document.getElementById('route-coords');
+      if (oldCoord) oldCoord.parentNode.removeChild(oldCoord);
+
+      // 如果还在选择模式，不隐藏面板
+      if (!State.selectionMode) {
+        document.getElementById('info-panel').classList.remove('visible');
+      }
+
+      // 如果没有目标点了，隐藏起点终点栏
+      if (!State.targetPosition) {
+        document.getElementById('start-end-info').classList.remove('visible');
+      }
+    },
+
+    /**
+     * 切换模式时更新整体 UI
+     */
+    updateModeUI: function() {
+      var cfg = MODE_CONFIG[State.currentMode];
+      if (!cfg) return;
+
+      // 更新面板标题
+      document.getElementById('panel-header-text').textContent = cfg.icon + ' ' + cfg.label + '路线';
+
+      // 更新模式指示器
+      var dot = document.getElementById('mode-dot');
+      var text = document.getElementById('mode-text');
+      if (State.routeData) {
+        dot.className = 'dot routed';
+        text.textContent = '路线已规划';
+      } else {
+        dot.className = 'dot idle';
+        text.textContent = cfg.label + ' 模式';
+      }
+    },
+
+    /**
+     * 更新定位状态 UI
+     */
+    updateLocationStatus: function(ready) {
+      var btn = document.getElementById('set-target-btn');
+      if (ready) {
+        btn.disabled = false;
+        btn.textContent = '设置目标位置';
+        document.getElementById('mode-text').textContent = '就绪';
+      } else {
+        btn.disabled = true;
+        btn.textContent = '定位中...';
+        document.getElementById('mode-text').textContent = '定位中...';
+      }
+    },
+  };
+})();
+
+
+// ==============================================================
+// MODULE: ModeSelector — 路线模式切换下拉菜单
+// Vue: components/ModeSelector.vue
+// React: components/ModeSelector.jsx
+// ==============================================================
+const ModeSelector = (function() {
+
+  function renderOptions() {
+    var dropdown = document.getElementById('ms-dropdown');
+    var html = '';
+    var current = State.currentMode;
+
+    for (var id in MODE_CONFIG) {
+      if (MODE_CONFIG.hasOwnProperty(id)) {
+        var cfg = MODE_CONFIG[id];
+        var active = (id === current) ? ' active' : '';
+        var check = (id === current) ? '\u2713' : '';
+        html += '<div class="ms-option' + active + '" data-mode="' + id + '">';
+        html += '  <span class="ms-option-icon">' + cfg.icon + '</span>';
+        html += '  <span class="ms-option-label">' + cfg.label + '</span>';
+        html += '  <span class="ms-check">' + check + '</span>';
+        html += '</div>';
+      }
+    }
+
+    dropdown.innerHTML = html;
+  }
+
+  function updateTrigger() {
+    var cfg = MODE_CONFIG[State.currentMode];
+    if (!cfg) return;
+    document.getElementById('ms-current-icon').textContent = cfg.icon;
+    document.getElementById('ms-current-label').textContent = cfg.label;
+  }
+
+  function open() {
+    renderOptions();
+    document.getElementById('ms-dropdown').classList.add('open');
+    document.getElementById('mode-selector-btn').classList.add('open');
+  }
+
+  function close() {
+    document.getElementById('ms-dropdown').classList.remove('open');
+    document.getElementById('mode-selector-btn').classList.remove('open');
+  }
+
+  function onOptionClick(e) {
+    var option = e.target.closest('.ms-option');
+    if (!option) return;
+    var modeId = option.getAttribute('data-mode');
+    if (!modeId) { close(); return; }
+    if (modeId === State.currentMode) { close(); return; }
+    RouteModule.setMode(modeId);
+    close();
+  }
+
+  return {
+    init: function() {
+      updateTrigger();
+      document.getElementById('mode-selector-btn').addEventListener('click', function() {
+        var dd = document.getElementById('ms-dropdown');
+        if (dd.classList.contains('open')) { close(); } else { open(); }
+      });
+      document.getElementById('ms-dropdown').addEventListener('click', onOptionClick);
+      document.addEventListener('click', function(e) {
+        var sel = document.getElementById('mode-selector');
+        if (sel && !sel.contains(e.target)) close();
+      });
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') close();
+      });
+    },
+
+    updateUI: function() {
+      updateTrigger();
+    },
+
+    setEnabled: function(enabled) {
+      document.getElementById('mode-selector-btn').disabled = !enabled;
+    },
+  };
+})();
+
+// ==============================================================
+// APP INIT — 应用入口
+// 依次初始化地图 → 定位 → 模块 → 交互
+// ==============================================================
+const App = (function() {
+  var LOAD_TIMEOUT = 15000; // 加载超时 15 秒
+  var _timeoutId = null;
+
+  /** 显示地图加载失败界面 */
+  function showFallback(msg) {
+    var fallback = document.getElementById('map-fallback');
+    if (fallback) {
+      fallback.classList.add('visible');
+      var p = fallback.querySelector('p');
+      if (p) p.textContent = msg || '请检查 API Key 和网络连接，然后重新加载页面';
+    }
+    document.getElementById('map-container').style.display = 'none';
+  }
+
+  /** AMap SDK 就绪后启动应用 */
+  function startApp(AMap) {
+    console.log('[AMap] SDK loaded successfully');
+
+    // 1. 初始化地图
+    MapModule.init(AMap);
+
+    // 2. 初始化 TargetModule（注册地图点击回调）
+    TargetModule.init();
+
+    // 3. 初始化 RouteModule
+    RouteModule.init();
+
+    // 4. 初始化 ModeSelector
+    ModeSelector.init();
+
+    // 5. 获取用户位置
+    LocationModule.getCurrentPosition(function(err, pos) {
+      UIModule.updateLocationStatus(true);
+      ModeSelector.setEnabled(true);
+      TargetModule.updateUI();
+    });
+
+    // 5. 绑定按钮事件
+    document.getElementById('set-target-btn').addEventListener('click', function() {
+      TargetModule.toggleMode();
+    });
+  }
+
+  return {
+    init: function() {
+      // 安全超时
+      _timeoutId = setTimeout(function() {
+        showFallback('地图加载超时，请检查网络连接和 API Key');
+        console.error('[AMap] Timeout waiting for SDK to load');
+      }, LOAD_TIMEOUT);
+
+      // 轮询等待 AMap 就绪（脚本标签同步加载，通常 DOMContentLoaded 时已就绪）
+      function checkAMap(attempts) {
+        attempts = attempts || 0;
+        if (typeof AMap !== 'undefined' && AMap) {
+          clearTimeout(_timeoutId);
+          startApp(AMap);
+          return;
+        }
+        if (attempts > 50) {
+          // 超过 50 次轮询（约 10 秒），放弃
+          clearTimeout(_timeoutId);
+          showFallback('地图 SDK 加载失败，请检查网络连接');
+          console.error('[AMap] SDK not available after ' + (attempts * 200) + 'ms');
+          return;
+        }
+        setTimeout(function() { checkAMap(attempts + 1); }, 200);
+      }
+
+      checkAMap();
+    },
+  };
+})();
+
+// 页面加载完成后启动
+document.addEventListener('DOMContentLoaded', function() {
+  App.init();
+});
+</script>
+
+</body>
+</html>

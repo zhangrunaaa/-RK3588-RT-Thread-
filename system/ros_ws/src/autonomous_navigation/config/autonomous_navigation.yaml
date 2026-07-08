@@ -1,0 +1,65 @@
+autonomous_navigation:
+  ros__parameters:
+    # === 传感器话题 ===
+    gps_fix_topic: /gps/fix              # RTK GPS 定位 (NavSatFix)
+    imu_rpy_topic: /imu/rpy              # IMU 航向 (Vector3Stamped)
+    imu_data_topic: /imu/data            # IMU 原始数据 (Imu)
+    scan_topic: /scan                    # 激光雷达 (LaserScan)
+    cmd_vel_topic: /cmd_vel              # 速度指令输出
+
+    # === EKF Localizer ===
+    # 状态向量: [x, y, yaw, vx, vy, omega]
+    ekf_process_noise: [0.1, 0.1, 0.05, 0.5, 0.5, 0.3]
+    ekf_measurement_noise_gps: [1.0, 1.0]          # GPS 观测噪声
+    ekf_measurement_noise_imu: 0.3                  # IMU 航向观测噪声
+    ekf_initial_covariance: [0.5, 0.5, 0.1, 1.0, 1.0, 0.5]
+
+    # === 坐标转换参数 ===
+    # Evil Transform: WGS-84 → GCJ-02 加密偏移量
+    evil_transform_enabled: true
+
+    # === 全局路径规划 (高德地图 API) ===
+    amap_api_key: ""                     # 高德地图 API Key（需要用户自行填入）
+    amap_api_url: "https://restapi.amap.com/v3/direction/walking"
+    path_smooth_method: "bezier"         # 路径平滑方法: bezier / least_squares
+    path_interpolation_distance: 2.0     # 插值间距 (米)
+    max_deviation_before_replan: 10.0    # 偏离阈值 (米)，超此值触发重规划
+
+    # === Trajectory Tracking PD Control ===
+    kp_lateral: 1.2                      # 横向误差比例系数
+    kd_lateral: 0.3                      # 横向误差微分系数
+    kp_heading: 1.5                      # 航向误差比例系数
+    kd_heading: 0.4                      # 航向误差微分系数
+    max_linear_x: 1.0                    # 最大线速度 (m/s)
+    max_angular_z: 0.8                   # 最大角速度 (rad/s)
+    min_linear_x: 0.1                    # 最小线速度 (m/s)
+    goal_radius: 2.0                     # 到达目标点半径 (米)
+    goal_yaw_tolerance: 0.3              # 到达目标航向容差 (rad)
+
+    # === DWA Obstacle Avoidance ===
+    dwa_enabled: true
+    dwa_vx_samples: 6                    # 前向速度采样数
+    dwa_vy_samples: 5                    # 横向速度采样数
+    dwa_vtheta_samples: 8                # 角速度采样数
+    dwa_sim_time: 1.5                    # 轨迹预测时间 (秒)
+    dwa_sim_dt: 0.1                      # 轨迹预测步长 (秒)
+
+    # DWA 评价函数权重 (J=α·obs + β·heading + γ·velocity + δ·lateral)
+    dwa_obstacle_weight: 1.0             # 障碍物代价 α
+    dwa_heading_weight: 0.8              # 航向误差代价 β
+    dwa_velocity_weight: 0.3             # 速度保持代价 γ
+    dwa_lateral_weight: 0.1              # 横向运动代价 δ
+
+    # 安全距离
+    safety_stop_distance: 0.4            # 紧急停止距离 (米)
+    dwa_detection_range: 3.0             # DWA 检测范围 (米)
+    robot_radius: 0.25                   # 机器人半径 (米)
+    inflation_radius: 0.35               # 膨胀半径 (米)
+
+    # === 控制频率 ===
+    control_rate: 20.0                   # 控制循环频率 (Hz)
+    localization_rate: 50.0              # 定位更新频率 (Hz)
+
+    # === 任务 ===
+    patrol_mode: "waypoint"              # 巡逻模式: waypoint / free
+    waypoints: []                        # 预设巡逻航点 (经纬度列表)

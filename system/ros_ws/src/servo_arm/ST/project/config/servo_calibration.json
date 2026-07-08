@@ -1,0 +1,32 @@
+{
+  "1": {
+    "min": 134,
+    "max": 3989,
+    "center": null
+  },
+  "2": {
+    "min": 1150,
+    "max": 3100,
+    "center": null
+  },
+  "3": {
+    "min": 362,
+    "max": 3669,
+    "center": null
+  },
+  "4": {
+    "min": 725,
+    "max": 3360,
+    "center": null
+  },
+  "5": {
+    "min": 0,
+    "max": 4095,
+    "center": null
+  },
+  "6": {
+    "min": 1421,
+    "max": 2138,
+    "center": null
+  }
+}

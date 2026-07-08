@@ -1,0 +1,13 @@
+STS3020 Servo Scan Result
+Time: 2026-05-22 12:23:39
+Port: COM16  Baud: 1000000
+==================================================
+
+Found 6 servos:
+
+ID=  1  Model= 1289  Pos=144  Spd=0  Volt=8.0V
+ID=  2  Model= 1289  Pos=2107  Spd=0  Volt=8.0V
+ID=  3  Model= 1289  Pos=2038  Spd=0  Volt=8.0V
+ID=  4  Model= 1289  Pos=1904  Spd=0  Volt=8.0V
+ID=  5  Model= 1289  Pos=47  Spd=0  Volt=7.9V
+ID=  6  Model= 1289  Pos=1401  Spd=0  Volt=8. 0V

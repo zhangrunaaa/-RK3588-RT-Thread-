@@ -1,0 +1,33 @@
+{
+  "hardware": {
+    "device": "/dev/ttyUSB1",
+    "baudrate": 1000000
+  },
+  "kinematics": {
+    "L1_cm": 10.6,
+    "L2_cm": 9.0,
+    "L3_cm": 17.5,
+    "base_height_cm": 7.0
+  },
+  "servos": {
+    "1": { "zero": 3067, "dir": 1, "flip": 1, "disp_offset": 0, "min": 134, "max": 3989, "name": "Base" },
+    "2": { "zero": 1008, "dir": 1, "flip": 1, "disp_offset": -90, "min": 1150, "max": 3100, "name": "Shoulder" },
+    "3": { "zero": 2050, "dir": -1, "flip": -1, "disp_offset": 0, "min": 362, "max": 3669, "name": "Elbow" },
+    "4": { "zero": 2047, "dir": 1, "flip": 1, "disp_offset": 0, "min": 725, "max": 3360, "name": "Wrist" },
+    "5": { "zero": 4049, "dir": 1, "flip": 1, "disp_offset": 0, "min": 0, "max": 4095, "name": "ClawRot" },
+    "6": { "zero": 1750, "dir": 1, "flip": 1, "disp_offset": 0, "min": 1421, "max": 2138, "name": "Claw" }
+  },
+  "home_positions": {
+    "1": 3067, "2": 3053, "3": 3073, "4": 1024, "5": 0, "6": 1447
+  },
+  "motion": {
+    "speed": 500,
+    "accel": 40,
+    "home_speed": 200,
+    "home_accel": 20
+  },
+  "stall_protection": {
+    "load_threshold": 700,
+    "timeout_ms": 500
+  }
+}

@@ -1,0 +1,28 @@
+[Unit]
+Description=Orbbec Astra Pro 相机帧上传服务
+Documentation=https://github.com/orbbec/ros2_astra_camera
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/rock/Desktop/rock_ws/ros_ws/src/Orbbec_Doc/scripts/camera_upload.py \
+    --url https://www.xinxun.online/upload \
+    --fps 1.0 \
+    --width 640 \
+    --height 480 \
+    --jpeg-quality 80
+
+# 崩溃后等待 3 秒自动重启
+Restart=always
+RestartSec=3
+
+# 日志
+StandardOutput=journal
+StandardError=journal
+
+# 安全
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>autonomous_navigation</name>
+  <version>0.1.0</version>
+  <description>
+    Outdoor autonomous navigation subsystem.
+    Implements EKF localization (RTK+IMU), coordinate transformation
+    (WGS-84→GCJ-02), AMap global path planning, Bezier smoothing,
+    PD trajectory tracking, and DWA obstacle avoidance.
+    Based on document sections 2.3.2.1 and 2.3.2.2.
+  </description>
+  <maintainer email="user@example.com">User</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_python</buildtool_depend>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-requests</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
