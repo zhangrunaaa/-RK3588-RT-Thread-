@@ -1,0 +1,87 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Environment
+.env
+*.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+Thumbs.db
+.DS_Store
+
+# ROS 2
+build/
+install/
+log/
+*.bag
+*.bag.active
+
+# SQLite Databases
+*.db
+
+# Logs
+*.log
+*.log.*
+
+# Large binaries
+*.zip
+*.tar.gz
+*.tar
+*.tgz
+*.7z
+*.rar
+
+# Server config
+.htaccess
+.user.ini
+.well-known/
+
+# Node.js
+node_modules/
+package-lock.json
+
+# Temporary extraction scripts
+extract_*.py
+
+# GPU/Optimized model files (too large for git)
+*.rknn
+*.onnx
+*.pt
+
+# Thesis/Project documents
+*.docx
+*.doc
+
+# Media
+*.mp4
+*.avi
+
+# RKNN toolkit (external tools)
+my-hat/
+
+# Car control (external)
+car_control/
+car_control.zip
+
+# Shell scripts
+start_system.sh
+usb_auto_setup.sh
+claudecode_q.ps1
+
+# Server dir
+server/
+
+# Temporary files
+~$*

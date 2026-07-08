@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>机器人 GPS 导航</title>
+  <script>
+  window._AMapSecurityConfig = {
+    securityJsCode: '16b4e39c856c39de414511912f761933',
+  };
+  </script>
+  <script src="https://webapi.amap.com/maps?v=2.0&key=2433bf2297569686b49e2af10539530e&plugin=AMap.ToolBar,AMap.Scale"></script>
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #000; }
+
+    /* 地图小窗 (右下角画中画) */
+    #map-pip {
+      position: fixed; bottom: 80px; right: 16px; z-index: 1000;
+      width: 360px; height: 270px;
+      border-radius: 12px; overflow: hidden;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.5);
+      border: 2px solid rgba(255,255,255,0.3);
+      background: #1a1a2e;
+      cursor: move;
+      transition: width 0.2s, height 0.2s;
+    }
+    #map-pip .map-label {
+      position: absolute; top: 6px; left: 8px; z-index: 110;
+      background: rgba(0,0,0,0.6); color: #fff;
+      padding: 2px 10px; border-radius: 4px;
+      font-size: 12px; pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
+    #map-pip.minimized { width: 60px !important; height: 45px !important; }
+    #map-pip.minimized .map-label { display: none; }
+    #map-container { width: 100%; height: 100%; }
+
+    /* 视频流 (主画面) */
+    #video-pip {
+      position: fixed; inset: 0; z-index: 1;
+      width: 100%; height: 100%;
+      background: #000;
+    }
+    #video-pip img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    #video-pip .pip-label {
+      position: absolute; top: 16px; left: 16px;
+      background: rgba(0,0,0,0.6); color: #fff;
+      padding: 4px 14px; border-radius: 6px;
+      font-size: 14px; pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
+    #video-pip .pip-offline {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      color: #666; font-size: 13px; background: #1a1a1a;
+    }
+
+    /* 顶部状态栏（精简版） */
+    #status-bar {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 500;
+      display: flex; align-items: center; gap: 12px;
+      background: rgba(255,255,255,0.92); backdrop-filter: blur(10px);
+      padding: 8px 18px; border-radius: 10px;
+      box-shadow: 0 2px 16px rgba(0,0,0,0.12);
+      font-size: 13px; flex-wrap: wrap; justify-content: center;
+      pointer-events: auto;
+    }
+    .conn-dot { width: 10px; height: 10px; border-radius: 50%; transition: background 0.3s; }
+    .conn-dot.online { background: #52c41a; box-shadow: 0 0 6px rgba(82,196,26,0.5); }
+    .conn-dot.offline { background: #ff4d4f; box-shadow: 0 0 6px rgba(255,77,79,0.5); }
+    .conn-dot.waiting { background: #faad14; }
+    .status-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .status-label { color: #999; }
+    .status-value { color: #333; font-weight: 500; }
+
+    #set-target-btn {
+      padding: 6px 18px; border: none; border-radius: 6px; font-size: 13px; cursor: pointer;
+      background: #1890ff; color: #fff; font-weight: 500; transition: all 0.2s;
+    }
+    #set-target-btn:hover:not(:disabled) { background: #40a9ff; }
+    #set-target-btn.active { background: #ff4d4f; box-shadow: 0 0 0 3px rgba(255,77,79,0.3); }
+    #set-target-btn.active:hover { background: #ff7875; }
+    #set-target-btn:disabled { background: #d9d9d9; color: #999; cursor: not-allowed; }
+
+    /* 路线面板 */
+    #route-panel {
+      position: fixed; top: 80px; right: 16px; z-index: 500;
+      width: 320px; max-height: calc(100vh - 180px);
+      background: rgba(255,255,255,0.95); backdrop-filter: blur(10px);
+      border-radius: 12px; box-shadow: 0 4px 24px rgba(0,0,0,0.12);
+      overflow: hidden;
+      transform: translateX(calc(100% + 24px)); opacity: 0;
+      transition: transform 0.35s ease, opacity 0.35s ease;
+      font-size: 13px;
+    }
+    #route-panel.visible { transform: translateX(0); opacity: 1; }
+    #route-panel .panel-header {
+      padding: 14px 18px 10px; font-size: 15px; font-weight: 600; color: #222;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    #route-summary { display: flex; padding: 0; border-bottom: 1px solid #f5f5f5; }
+    #route-summary .stat { flex: 1; padding: 14px 12px; text-align: center; }
+    #route-summary .stat:first-child { border-right: 1px solid #f5f5f5; }
+    #route-summary .stat-value { font-size: 20px; font-weight: 700; color: #1890ff; line-height: 1.3; }
+    #route-summary .stat-label { font-size: 12px; color: #999; margin-top: 2px; }
+    #route-steps { padding: 6px 0 10px; max-height: 280px; overflow-y: auto; }
+    #route-steps .step {
+      display: flex; align-items: flex-start; gap: 8px;
+      padding: 8px 18px; border-bottom: 1px solid #f8f8f8;
+      font-size: 12px;
+    }
+    #route-steps .step:last-child { border-bottom: none; }
+    #route-steps .step-icon { flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; margin-top: 1px; }
+    #route-steps .step-icon.s { background: #52c41a; }
+    #route-steps .step-icon.e { background: #ff4d4f; }
+    #route-steps .step-icon.m { background: #1890ff; }
+    #route-steps .step-body { flex: 1; min-width: 0; }
+    #route-steps .step-text { color: #333; line-height: 1.4; }
+    #route-steps .step-dist { font-size: 11px; color: #999; margin-top: 1px; }
+    #route-steps .loading-msg, #route-steps .empty-msg { padding: 24px 18px; text-align: center; color: #999; }
+    #route-error { padding: 16px 18px; text-align: center; color: #ff4d4f; display: none; }
+    #route-error.visible { display: block; }
+
+    /* 底部信息 */
+    #info-panel {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 500;
+      background: rgba(255,255,255,0.92); backdrop-filter: blur(10px);
+      padding: 10px 22px; border-radius: 10px;
+      box-shadow: 0 2px 16px rgba(0,0,0,0.12);
+      font-size: 13px; text-align: center;
+      opacity: 0; visibility: hidden; transition: all 0.3s;
+      pointer-events: auto;
+    }
+    #info-panel.visible { opacity: 1; visibility: visible; }
+
+    /* Toast 通知 */
+    #toast {
+      position: fixed; top: 80px; left: 50%; transform: translateX(-50%); z-index: 2000;
+      background: rgba(0,0,0,0.85); color: #fff;
+      padding: 10px 24px; border-radius: 8px;
+      font-size: 13px; opacity: 0; transition: opacity 0.3s;
+      pointer-events: none; backdrop-filter: blur(4px);
+      white-space: nowrap;
+    }
+
+    /* 地图加载失败 */
+    #map-fallback {
+      display: none; position: fixed; inset: 0; z-index: 2000;
+      flex-direction: column; align-items: center; justify-content: center;
+      background: #f5f5f5; gap: 16px;
+    }
+    #map-fallback.visible { display: flex; }
+
+    /* 自定义 Marker */
+    .robot-marker { width: 32px; height: 32px; position: relative; display: flex; align-items: center; justify-content: center; }
+    .robot-marker .arrow {
+      width: 0; height: 0;
+      border-left: 8px solid transparent;
+      border-right: 8px solid transparent;
+      border-bottom: 20px solid #1890ff;
+      filter: drop-shadow(0 2px 4px rgba(24,144,255,0.5));
+    }
+    .robot-marker .dot { position: absolute; bottom: 4px; width: 8px; height: 8px; border-radius: 50%; background: #fff; }
+
+    .target-marker { width: 30px; height: 40px; position: relative; }
+    .target-marker .pin {
+      width: 22px; height: 22px;
+      background: linear-gradient(135deg, #ff4d4f, #cf1322);
+      border: 3px solid #fff; border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      box-shadow: 0 2px 8px rgba(207,19,34,0.4);
+      position: relative; top: 4px; left: 4px;
+    }
+    .target-marker .pin::after {
+      content: ''; position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 6px; height: 6px; background: #fff; border-radius: 50%;
+    }
+
+    @media (max-width: 640px) {
+      #status-bar { top: 8px; padding: 6px 12px; gap: 8px; font-size: 11px; }
+      #video-pip { width: 100%; height: 100%; bottom: auto; right: auto; }
+      #map-pip { width: 200px; height: 150px; bottom: 60px; right: 8px; }
+      #route-panel { width: calc(100vw - 24px); right: 12px; max-height: 40vh; top: auto; bottom: 60px; }
+      #info-panel { bottom: 8px; padding: 8px 14px; max-width: calc(100vw - 24px); font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 地图小窗 -->
+  <div id="map-pip">
+    <div class="map-label">🗺️ 定位地图</div>
+    <div id="map-container"></div>
+  </div>
+
+  <!-- 地图加载失败 -->
+  <div id="map-fallback">
+    <h2>地图加载失败</h2>
+    <p>请检查 API Key 和网络连接</p>
+    <button onclick="location.reload()">重新加载</button>
+  </div>
+
+  <!-- 视频流 (主画面) -->
+  <div id="video-pip">
+    <div class="pip-label">📷 实时画面</div>
+    <img id="video-feed" src="/video_feed" alt="摄像头画面">
+    <div class="pip-offline" id="pip-offline" style="display:none;">等待视频流...</div>
+  </div>
+
+  <!-- 顶部状态栏（精简） -->
+  <div id="status-bar">
+    <div class="status-item">
+      <span class="conn-dot waiting" id="conn-dot"></span>
+      <span id="conn-text" style="color:#666;">连接中...</span>
+    </div>
+    <div class="status-item" id="coords-item" style="display:none;">
+      <span class="status-label">📍</span>
+      <span class="status-value" id="coords-display">--</span>
+    </div>
+    <button id="set-target-btn" disabled>定位中...</button>
+  </div>
+
+  <!-- 路线面板 -->
+  <div id="route-panel">
+    <div class="panel-header">🚗 驾车路线</div>
+    <div id="route-summary">
+      <div class="stat">
+        <div class="stat-value" id="route-distance">--</div>
+        <div class="stat-label">总距离</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" id="route-duration">--</div>
+        <div class="stat-label">预计时间</div>
+      </div>
+    </div>
+    <div id="route-steps"><div class="empty-msg">请先设置目标位置</div></div>
+    <div id="route-error"><span id="route-error-msg"></span></div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast">消息</div>
+
+  <!-- 底部信息 -->
+  <div id="info-panel">
+    <span id="panel-content" style="color:#999;">点击"设置目标位置"后点地图选择终点</span>
+  </div>
+
+  <script>
+  'use strict';
+
+  // ── fetch 拦截：自动为受保护的 API 请求附加 Authorization 头 ──
+  (function() {
+    var originalFetch = window.fetch;
+    window.fetch = function(url, options) {
+      if (typeof url === 'string' && url.indexOf('/api/') === 0 && url !== '/api/login' && url !== '/api/verify') {
+        var token = localStorage.getItem('patrol_token');
+        if (token) {
+          options = options || {};
+          if (!options.headers) options.headers = {};
+          if (options.headers instanceof Headers) {
+            if (!options.headers.has('Authorization'))
+              options.headers.set('Authorization', 'Bearer ' + token);
+          } else if (!options.headers['Authorization']) {
+            options.headers['Authorization'] = 'Bearer ' + token;
+          }
+        }
+      }
+      return originalFetch.call(this, url, options);
+    };
+  })();
+
+  // ==============================================================
+  // 状态
+  // ==============================================================
+  const State = {
+    map: null, AMap: null,
+    drivingService: null,
+    robotMarker: null, targetMarker: null,
+    routePolyline: null,
+    robotPos: null,       // {lng, lat} 机器人当前位置（GCJ-02）
+    targetPos: null,      // {lng, lat} 目标位置
+    selectionMode: false,
+    routeLoading: false,
+  };
+
+  // ==============================================================
+  // 工具
+  // ==============================================================
+  function showToast(msg, isErr) {
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.background = isErr ? 'rgba(255,77,79,0.9)' : 'rgba(0,0,0,0.85)';
+    t.style.opacity = 1;
+    setTimeout(function(){ t.style.opacity = 0; }, 4000);
+  }
+  function fmtDist(m) { return m == null ? '--' : (m >= 1000 ? (m/1000).toFixed(1)+' km' : Math.round(m)+' m'); }
+  function fmtDur(s) {
+    if (s == null) return '--';
+    var h = Math.floor(s/3600), m = Math.floor((s%3600)/60);
+    return h>0 ? h+'h'+m+'min' : m+'min';
+  }
+
+  // ==============================================================
+  // RobotModule — 轮询 GPS 位置，更新蓝色箭头
+  // ==============================================================
+  const RobotModule = (function() {
+    var _timer = null;
+    function createMarker() {
+      var d = document.createElement('div'); d.className = 'robot-marker';
+      d.innerHTML = '<div class="arrow"></div><div class="dot"></div>';
+      return d;
+    }
+    function poll() {
+      fetch('/api/gps/latest').then(function(r){return r.json()}).then(function(d) {
+        if (!d.exists || d.stale) {
+          setUI('offline', '无数据');
+          document.getElementById('coords-item').style.display = 'none';
+          return;
+        }
+        setUI('online', '已连接');
+        State.robotPos = { lng: d.lng, lat: d.lat };
+        document.getElementById('coords-item').style.display = '';
+        document.getElementById('coords-display').textContent = d.lat.toFixed(5)+', '+d.lng.toFixed(5);
+        updateRobot(d.lat, d.lng, d.heading);
+        // 如果有目标，更新底部距离显示（不重新规划路线）
+        if (State.targetPos) updateTargetDist();
+      }).catch(function(){ setUI('offline', '连接断开'); });
+    }
+    function setUI(cls, txt) {
+      document.getElementById('conn-dot').className = 'conn-dot ' + cls;
+      document.getElementById('conn-text').textContent = txt;
+    }
+    function updateRobot(lat, lng, heading) {
+      if (!State.robotMarker) {
+        State.robotMarker = new State.AMap.Marker({
+          position: [lng, lat], content: createMarker(),
+          zIndex: 120, offset: new State.AMap.Pixel(-16, -16),
+          angle: heading || 0,
+        });
+        State.map.add(State.robotMarker);
+        State.map.setZoom(17);
+      } else {
+        State.robotMarker.setPosition([lng, lat]);
+        if (heading != null) State.robotMarker.setAngle(heading);
+      }
+      State.map.setCenter([lng, lat]); // 每次 GPS 更新自动跳转到当前位置
+    }
+    return {
+      start: function() { poll(); _timer = setInterval(poll, 1000); },
+      stop: function() { if (_timer) { clearInterval(_timer); _timer = null; } },
+    };
+  })();
+
+  // ==============================================================
+  // RouteModule — 高德驾车路径规划
+  // ==============================================================
+  const RouteModule = (function() {
+    var _already = '';
+
+    function clear() {
+      if (State.routePolyline) { State.routePolyline.setMap(null); State.routePolyline = null; }
+      document.getElementById('route-distance').textContent = '--';
+      document.getElementById('route-duration').textContent = '--';
+      document.getElementById('route-steps').innerHTML = '<div class="empty-msg">请先设置目标位置</div>';
+      document.getElementById('route-error').classList.remove('visible');
+      document.getElementById('route-panel').classList.remove('visible');
+    }
+
+    function plan() {
+      if (!State.robotPos || !State.targetPos) return;
+      if (State.routeLoading) return;
+
+      var from = State.robotPos, to = State.targetPos;
+      var key = from.lng.toFixed(5)+','+from.lat.toFixed(5)+'-'+to.lng.toFixed(5)+','+to.lat.toFixed(5);
+      if (key === _already) return;
+      _already = key;
+
+      State.routeLoading = true;
+      document.getElementById('route-distance').textContent = '--';
+      document.getElementById('route-duration').textContent = '--';
+      document.getElementById('route-steps').innerHTML = '<div class="loading-msg">⏳ 路线规划中...</div>';
+      document.getElementById('route-error').classList.remove('visible');
+      document.getElementById('route-panel').classList.add('visible');
+
+      if (!State.drivingService) {
+        State.drivingService = new State.AMap.Driving({
+          hideMarkers: true,
+          extensions: 'all',
+          policy: State.AMap.DrivingPolicy.LEAST_TIME,
+        });
+      }
+
+      State.drivingService.search(
+        [from.lng, from.lat],
+        [to.lng, to.lat],
+        function(status, result) {
+          State.routeLoading = false;
+          if (status === 'complete' && result && result.routes && result.routes.length > 0) {
+            display(result.routes[0]);
+            showToast('✅ 路线规划成功');
+          } else {
+            var msg = '路线规划失败';
+            if (result && result.message) msg += '：' + result.message;
+            else if (result && result.info) msg += '：' + result.info;
+            document.getElementById('route-error-msg').textContent = msg;
+            document.getElementById('route-error').classList.add('visible');
+            document.getElementById('route-steps').innerHTML = '';
+            showToast('❌ ' + msg, true);
+            console.error('[Route] fail:', status, result);
+          }
+        }
+      );
+    }
+
+    function display(route) {
+      if (State.routePolyline) State.routePolyline.setMap(null);
+      var path = [];
+      var steps = route.steps || [];
+      for (var i = 0; i < steps.length; i++) {
+        var pts = steps[i].path || [];
+        for (var j = 0; j < pts.length; j++) {
+          path.push([pts[j].lng, pts[j].lat]);
+        }
+      }
+      State.routePolyline = new State.AMap.Polyline({
+        path: path,
+        strokeColor: '#1890ff', strokeWeight: 6,
+        strokeOpacity: 0.85, strokeStyle: 'solid',
+        lineJoin: 'round', lineCap: 'round', zIndex: 50,
+      });
+      State.routePolyline.setMap(State.map);
+
+      document.getElementById('route-distance').textContent = fmtDist(route.distance);
+      document.getElementById('route-duration').textContent = fmtDur(route.time);
+
+      var html = '<div class="step"><div class="step-icon s">起</div><div class="step-body"><div class="step-text">出发</div></div></div>';
+      for (var i = 0; i < steps.length; i++) {
+        html += '<div class="step"><div class="step-icon m">→</div><div class="step-body"><div class="step-text">' + (steps[i].instruction || '') + '</div><div class="step-dist">' + fmtDist(steps[i].distance) + '</div></div></div>';
+      }
+      html += '<div class="step"><div class="step-icon e">终</div><div class="step-body"><div class="step-text">到达目的地</div></div></div>';
+      document.getElementById('route-steps').innerHTML = html;
+
+      State.map.setFitView([State.routePolyline, State.robotMarker, State.targetMarker], false, [60,60,60,60]);
+
+      // 将路径所有坐标点发送给机器人导航
+      sendRouteToRobot(path, route.distance);
+    }
+
+    /** 上传路径所有坐标点到服务器（不降采样） */
+    function sendRouteToRobot(fullPath, totalDist) {
+      if (!fullPath || fullPath.length < 2) return;
+      // 如果点太多（>2000），等距取点防止数据过大
+      var pts = fullPath;
+      if (pts.length > 2000) {
+        pts = [];
+        var step = fullPath.length / 2000;
+        for (var i = 0; i < 2000; i++) pts.push(fullPath[Math.floor(i * step)]);
+        pts.push(fullPath[fullPath.length - 1]);
+      }
+      fetch('/api/route', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({route: pts}),
+      }).then(function(r){return r.json()}).then(function(d) {
+        if (d.status === 'ok') console.log('[Route] 路径已上传, '+d.count+' 个点 总长'+fmtDist(totalDist));
+      }).catch(function(){});
+    }
+
+    return { clear: clear, plan: plan };
+  })();
+
+  // ==============================================================
+  // 设置目标 — 点击地图 → POST → 画红色标记 → 规划路线（仅一次）
+  // ==============================================================
+  function updateTargetDist() {
+    if (!State.robotPos || !State.targetPos) return;
+    var R = 6371000;
+    var dLat = (State.targetPos.lat - State.robotPos.lat) * Math.PI / 180;
+    var dLng = (State.targetPos.lng - State.robotPos.lng) * Math.PI / 180;
+    var a = Math.sin(dLat/2)**2 + Math.cos(State.robotPos.lat * Math.PI / 180) * Math.cos(State.targetPos.lat * Math.PI / 180) * Math.sin(dLng/2)**2;
+    var dist = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    var p = document.getElementById('info-panel');
+    p.classList.add('visible');
+    document.getElementById('panel-content').innerHTML = '🎯 目标 <strong>'+State.targetPos.lat.toFixed(5)+', '+State.targetPos.lng.toFixed(5)+'</strong> &nbsp;|&nbsp; 📏 距机器人 '+fmtDist(dist);
+  }
+
+  function onMapClick(e) {
+    if (!State.selectionMode) return;
+    var lng = e.lnglat.lng, lat = e.lnglat.lat;
+
+    fetch('/api/target', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({lat:lat, lng:lng}),
+    }).then(function(r){return r.json()}).then(function(d) {
+      if (d.status !== 'ok') { showToast('设置目标失败', true); return; }
+
+      State.selectionMode = false;
+      updateTargetBtn();
+
+      // 清除旧路线和旧标记
+      if (State.targetMarker) { State.map.remove(State.targetMarker); }
+      RouteModule.clear();
+
+      // 创建目标标记
+      var c = document.createElement('div'); c.className = 'target-marker';
+      c.innerHTML = '<div class="pin"></div>';
+      State.targetMarker = new State.AMap.Marker({
+        position: [lng, lat], content: c,
+        zIndex: 110, offset: new State.AMap.Pixel(-14, -30),
+      });
+      State.map.add(State.targetMarker);
+      State.targetPos = {lng: lng, lat: lat};
+
+      // 底部显示目标信息 + 规划路线（仅一次）
+      updateTargetDist();
+      RouteModule.plan();
+    }).catch(function(err) {
+      showToast('设置目标失败: '+err.message, true);
+    });
+  }
+
+  function updateTargetBtn() {
+    var btn = document.getElementById('set-target-btn');
+    if (State.selectionMode) {
+      btn.className = 'active';
+      btn.textContent = '取消选择';
+      document.body.style.cursor = 'crosshair';
+    } else {
+      btn.className = '';
+      btn.textContent = State.targetPos ? '重新设置' : '设置目标位置';
+      document.body.style.cursor = '';
+    }
+  }
+
+  // ==============================================================
+  // 地图小窗拖拽 + 视频离线检测
+  // ==============================================================
+  (function() {
+    var pip = document.getElementById('map-pip');
+    var label = pip.querySelector('.map-label');
+    var img = document.getElementById('video-feed');
+    var offline = document.getElementById('pip-offline');
+
+    // 视频离线检测
+    setInterval(function() {
+      offline.style.display = (img.naturalWidth > 1 && img.naturalHeight > 1) ? 'none' : 'flex';
+    }, 2000);
+
+    // 地图小窗拖拽 (通过标签栏拖动)
+    var ox, oy, drag = false;
+    label.addEventListener('mousedown', function(e) {
+      drag = true; ox = e.clientX - pip.offsetLeft; oy = e.clientY - pip.offsetTop;
+    });
+    document.addEventListener('mousemove', function(e) {
+      if (!drag) return;
+      pip.style.left = (e.clientX - ox) + 'px';
+      pip.style.top = (e.clientY - oy) + 'px';
+      pip.style.right = 'auto'; pip.style.bottom = 'auto';
+    });
+    document.addEventListener('mouseup', function() { drag = false; });
+  })();
+
+  // ==============================================================
+  // App 启动
+  // ==============================================================
+  const App = (function() {
+    var LOAD_TIMEOUT = 15000, _tid = null;
+    function fail(msg) {
+      var fb = document.getElementById('map-fallback');
+      fb.classList.add('visible');
+      var p = fb.querySelector('p'); if (p) p.textContent = msg || '请检查 API Key';
+      document.getElementById('map-container').style.display = 'none';
+    }
+    function start(AMap) {
+      State.AMap = AMap;
+
+      // 先加载 Driving 插件，再初始化
+      AMap.plugin(['AMap.Driving'], function() {
+        // 创建地图
+        State.map = new AMap.Map('map-container', {
+          zoom: 17,
+          center: [116.397428, 39.90923],
+          resizeEnable: true,
+        });
+
+        // 地图点击 → 设置目标
+        State.map.on('click', onMapClick);
+
+        // 按钮
+        var btn = document.getElementById('set-target-btn');
+        // 如果没有登录，按钮禁用并提示
+        var token = localStorage.getItem('patrol_token');
+        if (!token) {
+          btn.disabled = true;
+          btn.textContent = '未登录';
+          showToast('⚠️ 请先登录主面板后再操作机器人导航', true);
+          var p = document.getElementById('info-panel');
+          p.classList.add('visible');
+          document.getElementById('panel-content').textContent = '⚠️ 请先访问主页面登录';
+        } else {
+          btn.disabled = false;
+          btn.textContent = '设置目标位置';
+        }
+        btn.addEventListener('click', function() {
+          State.selectionMode = !State.selectionMode;
+          updateTargetBtn();
+        });
+
+        // 开始轮询 GPS
+        RobotModule.start();
+        console.log('[App] 就绪，Driving插件已加载');
+      });
+    }
+
+    return {
+      init: function() {
+        _tid = setTimeout(function() { fail('地图加载超时'); }, LOAD_TIMEOUT);
+        function check(n) {
+          n = n || 0;
+          if (typeof AMap !== 'undefined' && AMap) { clearTimeout(_tid); start(AMap); return; }
+          if (n > 50) { clearTimeout(_tid); fail('SDK加载失败'); return; }
+          setTimeout(function(){ check(n+1); }, 200);
+        }
+        check();
+      },
+    };
+  })();
+
+  document.addEventListener('DOMContentLoaded', function() { App.init(); });
+  </script>
+</body>
+</html>

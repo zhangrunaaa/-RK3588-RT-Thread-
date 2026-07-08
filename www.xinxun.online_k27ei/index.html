@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智慧校园 · 具身智能服务系统</title>
+  <style>
+    #app-loading {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-size: 18px;
+      color: #666;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 4px solid #f3f3f3;
+      border-top: 4px solid #3498db;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="app-loading">
+      <div class="spinner"></div>
+      <span>验证中...</span>
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      // ── 登录凭证管理 ──
+      var STORAGE_KEY = 'patrol_token';
+
+      function getToken() { return localStorage.getItem(STORAGE_KEY); }
+      function clearToken() {
+        localStorage.removeItem('patrol_token');
+        localStorage.removeItem('patrol_username');
+        localStorage.removeItem('patrol_role');
+        localStorage.removeItem('patrol_realname');
+      }
+
+      // ── 全局 fetch 拦截：自动为 API 请求附加 Authorization 头 ──
+      (function() {
+        var originalFetch = window.fetch;
+        window.fetch = function(url, options) {
+          // 仅拦截同域 API 请求
+          if (typeof url === 'string' && url.indexOf('/api/') === 0) {
+            // 跳过登录/验证端点（它们不应携带凭证）
+            if (url !== '/api/login' && url !== '/api/verify') {
+              var token = getToken();
+              if (token) {
+                options = options || {};
+                if (!options.headers) {
+                  options.headers = {};
+                }
+                if (options.headers instanceof Headers) {
+                  if (!options.headers.has('Authorization')) {
+                    options.headers.set('Authorization', 'Bearer ' + token);
+                  }
+                } else if (!options.headers['Authorization']) {
+                  options.headers['Authorization'] = 'Bearer ' + token;
+                }
+              }
+            }
+          }
+          return originalFetch.call(this, url, options);
+        };
+      })();
+
+      // ── Token 预验证（带 5 秒超时） ──
+      function startVue() {
+        var loadingEl = document.getElementById('app-loading');
+        if (loadingEl) loadingEl.remove();
+
+        var script = document.createElement('script');
+        script.type = 'module';
+        script.crossOrigin = true;
+        script.src = '/assets/index-CyyqklF0.js';
+        document.head.appendChild(script);
+
+        var link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.crossOrigin = true;
+        link.href = '/assets/index-D1bf_0nk.css';
+        document.head.appendChild(link);
+      }
+
+      var token = getToken();
+      if (!token) {
+        startVue();
+        return;
+      }
+
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/verify', true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.timeout = 5000;
+
+      xhr.onload = function() {
+        try {
+          var resp = JSON.parse(xhr.responseText || '{}');
+          if (!resp.ok) clearToken();
+        } catch(e) {}
+        startVue();
+      };
+      xhr.onerror = function() { startVue(); };
+      xhr.ontimeout = function() { startVue(); };
+
+      xhr.send(JSON.stringify({token: token}));
+    })();
+  </script>
+</body>
+</html>
